@@ -10,7 +10,8 @@ Usage is a personal, native macOS menu-bar app.
 - Claude: track the seven-day and five-hour usage windows, and Fable's weekly limit when the account has one. Show
   Fable's weekly limit only in the Claude tab, not in the menu bar. Read authentication from Claude Code's
   `Claude Code-credentials` login Keychain item; never refresh, modify, or store Claude credentials. An expired token
-  means Claude Code must run again.
+  means Claude Code must run again. Read the item through `/usr/bin/security`, the tool Claude Code writes it with, so
+  Claude Code's token refreshes do not bring back a Keychain password prompt.
 - Show both providers in the menu bar, each behind its logo, with five-hour and weekly remaining usage and reset times.
   Keep the label compact: stack the five-hour row above the weekly row, and lead each row with a remaining bar and its
   pace marker. Omit AM/PM from the five-hour reset time, since it is at most five hours away.

@@ -5,27 +5,10 @@
 //
 
 import Foundation
-import Security
 
 struct ClaudeClient {
     func fetchSnapshot() async throws -> ClaudeSnapshot {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Claude Code-credentials",
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecReturnData as String: true,
-        ]
-        var item: CFTypeRef?
-        let status: OSStatus = SecItemCopyMatching(query as CFDictionary, &item)
-
-        guard status != errSecItemNotFound else {
-            throw ClaudeError.missingClaudeLogin
-        }
-
-        guard status == errSecSuccess, let data = item as? Data else {
-            throw ClaudeError.invalidClaudeLogin
-        }
-
+        let data: Data = try await Self.readCredentialsItem()
         let credentials: ClaudeCredentials
 
         do {
@@ -59,6 +42,41 @@ struct ClaudeClient {
         try Self.validate(statusCode: response.statusCode)
 
         return try Self.snapshot(from: result.0)
+    }
+
+    /// Reads the item through `/usr/bin/security` rather than `SecItemCopyMatching`, because Claude Code writes it with
+    /// `security add-generic-password -U` on every token refresh, which drops this app from the item's access list and
+    /// brings back the Keychain password prompt. The `security` tool created the item, so it stays trusted.
+    /// It runs on the concurrent executor because waiting for the process blocks the thread.
+    @concurrent
+    private nonisolated static func readCredentialsItem() async throws -> Data {
+        let process: Process = .init()
+        process.executableURL = URL(filePath: "/usr/bin/security")
+        process.arguments = ["find-generic-password", "-s", "Claude Code-credentials", "-w"]
+        let output: Pipe = .init()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+
+        do {
+            try process.run()
+        } catch {
+            throw ClaudeError.invalidClaudeLogin
+        }
+
+        // Drain the pipe before waiting so a large item cannot fill the pipe buffer and stall the process.
+        let data: Data? = try? output.fileHandleForReading.readToEnd()
+        process.waitUntilExit()
+
+        // `security` exits with errSecItemNotFound's low byte (44) when the item does not exist.
+        if process.terminationStatus == 44 {
+            throw ClaudeError.missingClaudeLogin
+        }
+
+        guard process.terminationStatus == 0, let data else {
+            throw ClaudeError.invalidClaudeLogin
+        }
+
+        return data
     }
 
     private static func validate(statusCode: Int) throws {
