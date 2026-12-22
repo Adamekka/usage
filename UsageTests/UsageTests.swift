@@ -45,7 +45,7 @@ struct UsageTests {
     @Test
     func `pacing targets advance smoothly within a day`() {
         let resetAt: Date = .init(timeIntervalSince1970: 7 * 24 * 60 * 60)
-        let usage: WeeklyUsage = .init(resetAt: resetAt, usedPercent: 35)
+        let usage: WeeklyUsage = .init(providerResetAt: resetAt, usedPercent: 35)
 
         #expect(usage.currentDay(at: Date(timeIntervalSince1970: 1)) == 1)
         #expect(usage.currentDay(at: Date(timeIntervalSince1970: 24 * 60 * 60)) == 2)
@@ -141,9 +141,87 @@ struct UsageTests {
     }
 
     @Test
+    func `reset override paces the full limit until the overridden time`() {
+        let day: TimeInterval = 24 * 60 * 60
+        let providerResetAt: Date = .init(timeIntervalSince1970: WeeklyUsage.duration)
+        let usage: WeeklyUsage = .init(providerResetAt: providerResetAt, usedPercent: 35)
+        let resetOverride: WeeklyResetOverride = .init(
+            providerResetAt: providerResetAt,
+            resetAt: Date(timeIntervalSince1970: 3 * day),
+        )
+        let date: Date = .init(timeIntervalSince1970: 1.5 * day)
+        let window: DateInterval = usage.window(resetOverride: resetOverride, at: date)
+
+        #expect(window == DateInterval(start: Date(timeIntervalSince1970: 0), duration: 3 * day))
+        #expect(
+            Pacing.linear.targetUsedPercent(resetAt: window.end, duration: window.duration, at: date) == 50,
+        )
+    }
+
+    @Test
+    func `reset override ends when its time passes`() {
+        let providerResetAt: Date = .init(timeIntervalSince1970: WeeklyUsage.duration)
+        let usage: WeeklyUsage = .init(providerResetAt: providerResetAt, usedPercent: 35)
+        let resetAt: Date = .init(timeIntervalSince1970: 3 * 24 * 60 * 60)
+        let resetOverride: WeeklyResetOverride = .init(providerResetAt: providerResetAt, resetAt: resetAt)
+
+        #expect(usage.window(resetOverride: resetOverride, at: resetAt.addingTimeInterval(-1)).end == resetAt)
+        #expect(usage.window(resetOverride: resetOverride, at: resetAt).end == providerResetAt)
+        #expect(!usage.isActive(resetOverride, at: resetAt))
+    }
+
+    @Test
+    func `reset override applies only to the week it was set in`() {
+        let day: TimeInterval = 24 * 60 * 60
+        let providerResetAt: Date = .init(timeIntervalSince1970: WeeklyUsage.duration)
+        let date: Date = .init(timeIntervalSince1970: 2 * day)
+        let resetOverride: WeeklyResetOverride = .init(
+            providerResetAt: providerResetAt,
+            resetAt: Date(timeIntervalSince1970: 3 * day),
+        )
+
+        func isActive(providerResetAt: Date) -> Bool {
+            WeeklyUsage(providerResetAt: providerResetAt, usedPercent: 0).isActive(resetOverride, at: date)
+        }
+
+        // Providers report slightly different times for the same week.
+        #expect(isActive(providerResetAt: providerResetAt.addingTimeInterval(-1)))
+        #expect(isActive(providerResetAt: providerResetAt.addingTimeInterval(1)))
+        // The provider reset early, before the overridden time.
+        #expect(!isActive(providerResetAt: date.addingTimeInterval(WeeklyUsage.duration)))
+        #expect(!isActive(providerResetAt: providerResetAt.addingTimeInterval(WeeklyUsage.duration)))
+    }
+
+    @Test
+    func `reset override never extends the week`() {
+        let providerResetAt: Date = .init(timeIntervalSince1970: WeeklyUsage.duration)
+        let usage: WeeklyUsage = .init(providerResetAt: providerResetAt, usedPercent: 35)
+        let resetOverride: WeeklyResetOverride = .init(
+            providerResetAt: providerResetAt,
+            resetAt: providerResetAt.addingTimeInterval(60),
+        )
+
+        #expect(
+            usage.window(resetOverride: resetOverride, at: Date(timeIntervalSince1970: 1)).end == providerResetAt,
+        )
+    }
+
+    @Test
+    func `reset override survives storage`() {
+        let resetOverride: WeeklyResetOverride = .init(
+            providerResetAt: Date(timeIntervalSince1970: 1_794_877_200.203),
+            resetAt: Date(timeIntervalSince1970: 1_794_600_000),
+        )
+
+        #expect(WeeklyResetOverride(rawValue: resetOverride.rawValue) == resetOverride)
+        #expect(WeeklyResetOverride(rawValue: "") == nil)
+        #expect(WeeklyResetOverride(rawValue: "1") == nil)
+    }
+
+    @Test
     func `usage remaining cannot be negative`() {
-        #expect(WeeklyUsage(resetAt: .now, usedPercent: 87).remainingPercent == 13)
-        #expect(WeeklyUsage(resetAt: .now, usedPercent: 105).remainingPercent == 0)
+        #expect(WeeklyUsage(providerResetAt: .now, usedPercent: 87).remainingPercent == 13)
+        #expect(WeeklyUsage(providerResetAt: .now, usedPercent: 105).remainingPercent == 0)
         #expect(FiveHourUsage(resetAt: .now, usedPercent: 42).remainingPercent == 58)
         #expect(FiveHourUsage(resetAt: .now, usedPercent: 110).remainingPercent == 0)
     }
@@ -218,7 +296,7 @@ struct UsageTests {
         #expect(snapshot.fiveHourUsage?.usedPercent == 6)
         #expect(try abs(#require(snapshot.fiveHourUsage?.resetAt.timeIntervalSince1970) - 1_794_786_600.203) < 0.001)
         #expect(snapshot.weeklyUsage.usedPercent == 1)
-        #expect(abs(snapshot.weeklyUsage.resetAt.timeIntervalSince1970 - 1_794_877_200.203) < 0.001)
+        #expect(abs(snapshot.weeklyUsage.providerResetAt.timeIntervalSince1970 - 1_794_877_200.203) < 0.001)
     }
 
     @Test
@@ -251,7 +329,7 @@ struct UsageTests {
         )
 
         #expect(fableWeeklyUsage.usedPercent == 4)
-        #expect(abs(fableWeeklyUsage.resetAt.timeIntervalSince1970 - 1_795_482_000.263) < 0.001)
+        #expect(abs(fableWeeklyUsage.providerResetAt.timeIntervalSince1970 - 1_795_482_000.263) < 0.001)
     }
 
     @Test

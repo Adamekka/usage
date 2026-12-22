@@ -36,6 +36,30 @@ Usage is a personal, native macOS menu-bar app.
   `scope.model.display_name` starts with the word "Fable", where `percent` is the used percent. It is optional, and
   hidden without a reset time.
 - Remaining usage is `100 - usedPercent`.
-- Treat the server-provided reset and expiration timestamps as authoritative.
+- Treat the server-provided reset and expiration timestamps as authoritative, except for a
+  [weekly reset override](#weekly-reset-override).
+
+## Weekly reset override
+
+The user can override the reset of the current week separately for Codex and Claude, in that provider's tab, for when a
+week ends sooner than the provider reports.
+
+- The override replaces the weekly reset in the tab, the menu bar, and [pacing](pacing.md). It never changes the
+  five-hour window. Claude's override also applies to Fable's weekly limit, since both reset together.
+- An override can only shorten the week. Offer times from one hour ahead up to the provider's reset, and no new
+  override in the week's last hour.
+- While an override is active, show the provider's own reset on the button that removes the override.
+- Remember the override across launches.
+- The override ends when the provider starts a new week. If its time passes first, the provider's reset applies again.
+- Providers report slightly different reset times for the same week, so treat reset times less than an hour apart as the
+  same week.
+
+### Known gaps
+
+- With a 12-hour clock, typing a morning hour while the picker shows an afternoon reset day reads the hour as PM. If that
+  is past the provider's reset, the picker returns to the previous time. Setting AM first works. The native picker
+  applies its limits this way, and a custom control is not worth it.
+- An unused Codex week may keep moving its reset forward until Codex is first used. An override set before then ends once
+  the reset has moved an hour. Such a week looks the same as a new one, so the two cannot be told apart.
 
 See [pacing](pacing.md) for usage targets, shared by both providers and both windows.

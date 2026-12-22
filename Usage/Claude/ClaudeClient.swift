@@ -131,12 +131,12 @@ struct ClaudeClient {
 
         return ClaudeSnapshot(
             fableWeeklyUsage: fableLimit.flatMap { limit in
-                limit.resetsAt.map { WeeklyUsage(resetAt: $0, usedPercent: limit.percent) }
+                limit.resetsAt.map { WeeklyUsage(providerResetAt: $0, usedPercent: limit.percent) }
             },
             fiveHourUsage: usage.fiveHour.flatMap { window in
                 window.resetsAt.map { FiveHourUsage(resetAt: $0, usedPercent: window.utilization) }
             },
-            weeklyUsage: WeeklyUsage(resetAt: weeklyResetAt, usedPercent: sevenDay.utilization),
+            weeklyUsage: WeeklyUsage(providerResetAt: weeklyResetAt, usedPercent: sevenDay.utilization),
         )
     }
 

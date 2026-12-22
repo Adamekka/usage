@@ -132,7 +132,7 @@ struct OpenAIClient {
             },
             resetCredits: availableResets,
             weeklyUsage: WeeklyUsage(
-                resetAt: weeklyWindow.resetAt,
+                providerResetAt: weeklyWindow.resetAt,
                 usedPercent: weeklyWindow.usedPercent,
             ),
         )

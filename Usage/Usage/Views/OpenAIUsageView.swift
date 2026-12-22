@@ -9,6 +9,8 @@ import SwiftUI
 struct OpenAIUsageView: View {
     let store: UsageStore
 
+    @AppStorage(WeeklyResetOverride.codexStorageKey) private var resetOverride: WeeklyResetOverride?
+
     var body: some View {
         UsageStatusView(
             errorMessage: self.store.openAIErrorMessage,
@@ -22,6 +24,7 @@ struct OpenAIUsageView: View {
                 fableWeeklyUsage: nil,
                 fiveHourUsage: snapshot.fiveHourUsage,
                 weeklyUsage: snapshot.weeklyUsage,
+                weeklyResetOverride: self.$resetOverride,
             )
 
             if snapshot.availableResetCount > 0 {

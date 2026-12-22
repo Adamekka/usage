@@ -73,6 +73,8 @@ struct MenuBarLabel: View {
 
     let store: UsageStore
 
+    @AppStorage(WeeklyResetOverride.claudeStorageKey) private var claudeResetOverride: WeeklyResetOverride?
+    @AppStorage(WeeklyResetOverride.codexStorageKey) private var codexResetOverride: WeeklyResetOverride?
     @AppStorage(Pacing.storageKey) private var pacing: Pacing = .defaultValue
     /// The pace markers depend on the current time, which SwiftUI does not observe, so this is advanced periodically to
     /// redraw instead of only when usage changes. A TimelineView would be the usual tool, but MenuBarExtra drops a
@@ -82,15 +84,22 @@ struct MenuBarLabel: View {
     var body: some View {
         let status: String = self.store.isRefreshing ? "Loading" : "Unavailable"
 
-        func rows(fiveHourUsage: FiveHourUsage?, weeklyUsage: WeeklyUsage) -> [WindowRow] {
+        func rows(
+            fiveHourUsage: FiveHourUsage?,
+            weeklyUsage: WeeklyUsage,
+            resetOverride: WeeklyResetOverride?,
+        )
+            -> [WindowRow]
+        {
+            let weeklyWindow: DateInterval = weeklyUsage.window(resetOverride: resetOverride, at: self.now)
             let weeklyRow: WindowRow = .init(
-                accessibilityResetText: weeklyUsage.resetAt.formatted(.dateTime.weekday(.wide)),
+                accessibilityResetText: weeklyWindow.end.formatted(.dateTime.weekday(.wide)),
                 name: "weekly",
                 remainingPercent: weeklyUsage.remainingPercent,
-                resetText: weeklyUsage.resetAt.formatted(.dateTime.weekday(.abbreviated)),
+                resetText: weeklyWindow.end.formatted(.dateTime.weekday(.abbreviated)),
                 targetUsedPercent: self.pacing.targetUsedPercent(
-                    resetAt: weeklyUsage.resetAt,
-                    duration: WeeklyUsage.duration,
+                    resetAt: weeklyWindow.end,
+                    duration: weeklyWindow.duration,
                     at: self.now,
                 ),
             )
@@ -119,10 +128,18 @@ struct MenuBarLabel: View {
         }
 
         let openAIRows: [WindowRow]? = self.store.openAISnapshot.map {
-            rows(fiveHourUsage: $0.fiveHourUsage, weeklyUsage: $0.weeklyUsage)
+            rows(
+                fiveHourUsage: $0.fiveHourUsage,
+                weeklyUsage: $0.weeklyUsage,
+                resetOverride: self.codexResetOverride,
+            )
         }
         let claudeRows: [WindowRow]? = self.store.claudeSnapshot.map {
-            rows(fiveHourUsage: $0.fiveHourUsage, weeklyUsage: $0.weeklyUsage)
+            rows(
+                fiveHourUsage: $0.fiveHourUsage,
+                weeklyUsage: $0.weeklyUsage,
+                resetOverride: self.claudeResetOverride,
+            )
         }
 
         // Stacking the five-hour row above the weekly row roughly halves the label's width, which leaves room for

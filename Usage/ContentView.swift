@@ -17,6 +17,7 @@ struct ContentView: View {
         case network
     }
 
+    @AppStorage(WeeklyResetOverride.claudeStorageKey) private var claudeResetOverride: WeeklyResetOverride?
     @State private var tab: Tab = .codex
 
     var body: some View {
@@ -62,6 +63,7 @@ struct ContentView: View {
                             fableWeeklyUsage: snapshot.fableWeeklyUsage,
                             fiveHourUsage: snapshot.fiveHourUsage,
                             weeklyUsage: snapshot.weeklyUsage,
+                            weeklyResetOverride: self.$claudeResetOverride,
                         )
                     }
 

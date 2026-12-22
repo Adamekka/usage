@@ -82,6 +82,7 @@ struct UsageLimitsView: View {
     let fableWeeklyUsage: WeeklyUsage?
     let fiveHourUsage: FiveHourUsage?
     let weeklyUsage: WeeklyUsage
+    @Binding var weeklyResetOverride: WeeklyResetOverride?
 
     @AppStorage(Pacing.storageKey) private var pacing: Pacing = .defaultValue
 
@@ -92,9 +93,14 @@ struct UsageLimitsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 let usage: WeeklyUsage = self.weeklyUsage
                 let now: Date = context.date
+                let window: DateInterval = usage.window(resetOverride: self.weeklyResetOverride, at: now)
+                let isResetOverridden: Bool = self.weeklyResetOverride.map { usage.isActive($0, at: now) } ?? false
+                // Picking today before setting the time can land in the past, which would end the override and hide its
+                // picker, so the earliest choice stays an hour ahead.
+                let earliestReset: Date = now.addingTimeInterval(60 * 60)
                 let target: Double = self.pacing.targetUsedPercent(
-                    resetAt: usage.resetAt,
-                    duration: WeeklyUsage.duration,
+                    resetAt: window.end,
+                    duration: window.duration,
                     at: now,
                 )
 
@@ -120,7 +126,7 @@ struct UsageLimitsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     WindowSection(
                         remainingPercent: usage.remainingPercent,
-                        resetAt: usage.resetAt,
+                        resetAt: window.end,
                         systemImage: "calendar.badge.clock",
                         target: target,
                         title: "Weekly limit",
@@ -135,38 +141,93 @@ struct UsageLimitsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                    Picker("Pacing", selection: self.$pacing) {
-                        ForEach(Pacing.allCases, id: \.self) { pacing in
-                            switch pacing {
-                                case .linear:
-                                    Text("Linear").tag(pacing)
+                    HStack {
+                        Picker("Pacing", selection: self.$pacing) {
+                            ForEach(Pacing.allCases, id: \.self) { pacing in
+                                switch pacing {
+                                    case .linear:
+                                        Text("Linear").tag(pacing)
 
-                                case .logarithmic:
-                                    Text("Logarithmic").tag(pacing)
+                                    case .logarithmic:
+                                        Text("Logarithmic").tag(pacing)
 
-                                case .exponential:
-                                    Text("Exponential").tag(pacing)
+                                    case .exponential:
+                                        Text("Exponential").tag(pacing)
+                                }
                             }
                         }
+                        .pickerStyle(.menu)
+                        .labelsHidden()
+                        .fixedSize()
+                        .help("Pacing")
+
+                        Spacer()
+
+                        if !isResetOverridden {
+                            Button("Override reset") {
+                                // Starts at the provider's reset, which changes nothing until the user picks a time.
+                                self.weeklyResetOverride = .init(
+                                    providerResetAt: usage.providerResetAt,
+                                    resetAt: usage.providerResetAt,
+                                )
+                            }
+                            // The week ends before the earliest choice, so there is nothing to pick.
+                            .disabled(usage.providerResetAt <= earliestReset)
+                        }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
                     .controlSize(.small)
-                    .fixedSize()
-                    .help("Pacing")
+
+                    if isResetOverridden {
+                        HStack {
+                            DatePicker(
+                                "Weekly reset",
+                                selection: Binding {
+                                    window.end
+                                } set: { resetAt in
+                                    self.weeklyResetOverride = .init(
+                                        providerResetAt: usage.providerResetAt,
+                                        resetAt: resetAt,
+                                    )
+                                },
+                                // An override already closer than the earliest choice keeps its time.
+                                in: min(earliestReset, window.end) ... usage.providerResetAt,
+                            )
+                            .datePickerStyle(.compact)
+                            .labelsHidden()
+                            .fixedSize()
+
+                            Spacer()
+
+                            Button(
+                                "Back to " + usage.providerResetAt.formatted(
+                                    .dateTime.weekday(.abbreviated).hour().minute(),
+                                ),
+                            ) {
+                                self.weeklyResetOverride = nil
+                            }
+                            .help("Use the provider's reset")
+                        }
+                        .controlSize(.small)
+                    }
                 }
 
                 if let fableWeeklyUsage = self.fableWeeklyUsage {
+                    // Fable's limit resets together with the weekly limit, so the same override applies.
+                    let fableWindow: DateInterval = fableWeeklyUsage.window(
+                        resetOverride: self.weeklyResetOverride,
+                        at: now,
+                    )
+
                     Divider()
 
                     VStack(alignment: .leading, spacing: 8) {
                         WindowSection(
                             remainingPercent: fableWeeklyUsage.remainingPercent,
-                            resetAt: fableWeeklyUsage.resetAt,
+                            resetAt: fableWindow.end,
                             systemImage: "calendar.badge.clock",
                             target: self.pacing.targetUsedPercent(
-                                resetAt: fableWeeklyUsage.resetAt,
-                                duration: WeeklyUsage.duration,
+                                resetAt: fableWindow.end,
+                                duration: fableWindow.duration,
                                 at: now,
                             ),
                             title: "Fable weekly limit",
